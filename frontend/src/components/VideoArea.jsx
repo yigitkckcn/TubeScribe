@@ -13,12 +13,12 @@ export default function VideoArea({
   onStateChange,
   isSaved,
   onToggleSave,
+  onDownload,
 }) {
   const [showDownloadModal, setShowDownloadModal] = useState(false)
   const [formats, setFormats] = useState([])
   const [formatsLoading, setFormatsLoading] = useState(false)
   const [formatsError, setFormatsError] = useState('')
-  const [downloadNotice, setDownloadNotice] = useState('') // Yeni bilgi state'i
 
   const opts = {
     width: '100%',
@@ -35,7 +35,6 @@ export default function VideoArea({
     setShowDownloadModal(true)
     setFormatsLoading(true)
     setFormatsError('')
-    setDownloadNotice('')
     setFormats([])
 
     try {
@@ -49,56 +48,10 @@ export default function VideoArea({
     }
   }
 
-  async function handleDownload(formatId) {
-    setDownloadNotice('İndirme başlatılıyor...')
-    
-    try {
-      // 1. Görevi başlat
-      const startRes = await axios.post(`${API}/download/start`, {
-        video_id: videoId,
-        format_id: formatId
-      })
-      const taskId = startRes.data.task_id
-
-      // 2. Durumu kontrol et (Polling)
-      const interval = setInterval(async () => {
-        try {
-          const statusRes = await axios.get(`${API}/download/status/${taskId}`)
-          const { ready, progress, error } = statusRes.data
-
-          if (error) {
-            clearInterval(interval)
-            setDownloadNotice('')
-            setFormatsError('İndirme hatası: ' + error)
-          } else if (ready) {
-            clearInterval(interval)
-            setDownloadNotice('İndirme tamamlandı, dosya tarayıcıya aktarılıyor...')
-            
-            // 3. Dosyayı indir (Hidden iframe ile)
-            const iframe = document.createElement('iframe')
-            iframe.style.display = 'none'
-            iframe.src = `${API}/download/file/${taskId}`
-            document.body.appendChild(iframe)
-            
-            // Temizlik
-            setTimeout(() => {
-              document.body.removeChild(iframe)
-              setDownloadNotice('')
-            }, 5000)
-          } else {
-            setDownloadNotice(`Hazırlanıyor: ${progress}`)
-          }
-        } catch (err) {
-          clearInterval(interval)
-          setDownloadNotice('')
-          setFormatsError('Durum kontrol edilemedi.')
-        }
-      }, 1500)
-
-    } catch (err) {
-      setDownloadNotice('')
-      setFormatsError('İndirme başlatılamadı.')
-    }
+  function handleDownload(format) {
+    const label = format.format_id === 'mp3' ? 'MP3 (ses)' : `MP4 ${format.resolution}`
+    onDownload([{ id: videoId, title }], format.format_id, label)
+    setShowDownloadModal(false)
   }
 
   if (!videoId) {
@@ -115,6 +68,7 @@ export default function VideoArea({
       {/* Video oynatıcı */}
       <div className="w-full aspect-video bg-black rounded-xl overflow-hidden">
         <YouTube
+          key={videoId}
           videoId={videoId}
           opts={opts}
           onReady={onPlayerReady}
@@ -185,13 +139,6 @@ export default function VideoArea({
 
             <p className="text-zinc-600 dark:text-zinc-400 text-xs line-clamp-1">{title}</p>
 
-            {/* İndirme Başladı Bildirimi */}
-            {downloadNotice && (
-              <div className="bg-blue-900/40 border border-blue-800 text-blue-300 px-4 py-3 rounded-lg text-sm text-center font-medium animate-pulse">
-                {downloadNotice}
-              </div>
-            )}
-
             {/* Loading */}
             {formatsLoading && (
               <div className="flex items-center justify-center py-8 text-zinc-500 dark:text-zinc-500 gap-2">
@@ -208,12 +155,12 @@ export default function VideoArea({
             )}
 
             {/* Format listesi */}
-            {!formatsLoading && !formatsError && formats.length > 0 && !downloadNotice && (
+            {!formatsLoading && !formatsError && formats.length > 0 && (
               <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto pr-1">
                 {formats.map((f) => (
                   <button
                     key={f.format_id}
-                    onClick={() => handleDownload(f.format_id)}
+                    onClick={() => handleDownload(f)}
                     className="flex items-center justify-between px-3 py-2.5 bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 rounded-lg border border-zinc-300 dark:border-zinc-700 transition-colors cursor-pointer text-left"
                   >
                     <span className="text-zinc-800 dark:text-zinc-200 text-sm">{f.label}</span>

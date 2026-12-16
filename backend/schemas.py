@@ -66,14 +66,31 @@ class SavedVideo(BaseModel):
     title: str = ""
     channel: str = ""
     thumbnail: str = ""
+    folder: str = ""
 
 
 class SavedSyncRequest(BaseModel):
     videos: List[SavedVideo]
 
 
+class SummaryLine(BaseModel):
+    text: str
+    start: float
+
+
+class Chapter(BaseModel):
+    start: float
+    title: str
+    points: List[str]
+
+
+class SummaryResponse(BaseModel):
+    overview: str
+    chapters: List[Chapter]
+
+
 class SummaryRequest(BaseModel):
-    transcript: str
+    lines: List[SummaryLine]
     provider: str
     api_key: str
 

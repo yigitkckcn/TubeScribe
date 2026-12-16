@@ -8,6 +8,7 @@ export default function PlaylistTab({
   error,
   currentVideoId,
   onVideoSelect,
+  onDownload,
 }) {
   const [selectedVideos, setSelectedVideos] = useState(new Set())
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false)
@@ -141,6 +142,7 @@ export default function PlaylistTab({
         <BulkDownloadModal 
           videos={selectedVideosList}
           onClose={() => setIsBulkModalOpen(false)}
+          onStart={onDownload}
         />
       )}
     </div>

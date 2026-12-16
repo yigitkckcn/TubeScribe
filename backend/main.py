@@ -30,12 +30,14 @@ from schemas import (
     SavedSyncRequest,
     SavedVideo,
     SummaryRequest,
+    SummaryResponse,
     SearchResponse,
     SubtitlesResponse,
     TranscriptLine,
     TranscriptResponse,
     VideoResult,
 )
+from summarize import build_summary
 
 app = FastAPI(title="TubiScribe API", version="1.0.0")
 
@@ -571,55 +573,43 @@ def get_download_file(task_id: str):
     )
 
 # ──────────────────────────── 8. AI SUMMARY ─────────────────────────
-@app.post("/api/summarize")
-def summarize_transcript(req: SummaryRequest):
-    if not req.api_key:
-        raise HTTPException(status_code=400, detail="API anahtarı eksik. Lütfen Ayarlar sekmesinden API anahtarınızı girin.")
-    
-    prompt = (
-        "Sen uzman bir asistansın. Aşağıdaki YouTube videosu transkriptini incele ve videonun ana hatlarını, "
-        "en önemli noktalarını madde madde, Türkçe olarak özetle. Yanıtında Markdown (kalın, liste vb.) kullanabilirsin.\n\n"
-        f"Transkript:\n{req.transcript[:30000]}" # Avoid token limits for extremely long videos
-    )
-    
-    try:
-        if req.provider == "gemini":
-            from google import genai
-            client = genai.Client(api_key=req.api_key)
-            
-            # 2026 versiyonlu güncel modelleri direkt deneyerek fallback yapıyoruz.
-            models_to_try = [
-                "gemini-3.6-flash",
-                "gemini-3.5-flash",
-                "gemini-3.0-flash",
-                "gemini-pro",
-                "gemma"
-            ]
-            
-            response = None
+def _make_generator(provider: str, api_key: str):
+    """Seçilen sağlayıcı için generate(prompt) -> metin fonksiyonu döndürür."""
+    if provider == "gemini":
+        from google import genai
+        client = genai.Client(api_key=api_key)
+
+        # 2026 versiyonlu güncel modelleri direkt deneyerek fallback yapıyoruz.
+        models_to_try = [
+            "gemini-3.6-flash",
+            "gemini-3.5-flash",
+            "gemini-3.0-flash",
+            "gemini-pro",
+            "gemma"
+        ]
+
+        def generate(prompt: str) -> str:
             last_err = None
-            
-            for m in models_to_try:
+            for m in list(models_to_try):
                 try:
                     # Google GenAI SDK uyarısına istinaden generate_content yerine Chat API kullanıyoruz.
-                    chat = client.chats.create(model=m)
-                    res = chat.send_message(prompt)
-                    
+                    res = client.chats.create(model=m).send_message(prompt)
                     if res and res.text:
-                        response = res
-                        break # Başarılı olduysa çık
+                        # Uzun videolarda sonraki kesitler çalışan modelden başlasın
+                        models_to_try.remove(m)
+                        models_to_try.insert(0, m)
+                        return res.text
                 except Exception as e:
                     last_err = e
-                    continue # Hata verirse sıradakine geç
-                    
-            if not response:
-                raise ValueError(f"Hiçbir model kullanılamadı. Son hata: {str(last_err)}")
-                
-            return {"summary": response.text}
-            
-        elif req.provider == "openai":
-            import openai
-            client = openai.OpenAI(api_key=req.api_key)
+            raise ValueError(f"Hiçbir model kullanılamadı. Son hata: {last_err}")
+
+        return generate
+
+    if provider == "openai":
+        import openai
+        client = openai.OpenAI(api_key=api_key)
+
+        def generate(prompt: str) -> str:
             response = client.chat.completions.create(
                 model="gpt-3.5-turbo",
                 messages=[
@@ -627,10 +617,24 @@ def summarize_transcript(req: SummaryRequest):
                     {"role": "user", "content": prompt}
                 ]
             )
-            return {"summary": response.choices[0].message.content}
-            
-        else:
-            raise HTTPException(status_code=400, detail="Bilinmeyen AI sağlayıcısı.")
-            
+            return response.choices[0].message.content
+
+        return generate
+
+    raise HTTPException(status_code=400, detail="Bilinmeyen AI sağlayıcısı.")
+
+
+@app.post("/api/summarize", response_model=SummaryResponse)
+def summarize_transcript(req: SummaryRequest):
+    if not req.api_key:
+        raise HTTPException(status_code=400, detail="API anahtarı eksik. Lütfen Ayarlar sekmesinden API anahtarınızı girin.")
+    if not req.lines:
+        raise HTTPException(status_code=400, detail="Özetlenecek transkript yok.")
+
+    try:
+        generate = _make_generator(req.provider, req.api_key)
+        return build_summary([(line.start, line.text) for line in req.lines], generate)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Yapay zeka servisi hata verdi: {str(e)}")

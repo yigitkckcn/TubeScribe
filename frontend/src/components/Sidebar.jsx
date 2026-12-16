@@ -2,11 +2,13 @@ import PlaylistTab from './PlaylistTab'
 import SavedTab from './SavedTab'
 import TranscriptTab from './TranscriptTab'
 import SettingsTab from './SettingsTab'
+import DownloadsTab from './DownloadsTab'
 
 const TABS = [
   { key: 'playlist', label: 'Liste' },
   { key: 'transcript', label: 'Transkript' },
   { key: 'saved', label: 'Kaydedilenler' },
+  { key: 'downloads', label: 'İndirilenler' },
   { key: 'settings', label: 'Ayarlar' },
 ]
 
@@ -28,11 +30,16 @@ export default function Sidebar({
   onDualModeChange,
   onSeek,
   currentVideoTime,
+  summary,
+  onSummarize,
   activeTab,
   onTabChange,
   savedVideos,
   onRemoveSaved,
   onImportSaved,
+  onSetFolder,
+  downloads,
+  onDownload,
 }) {
   return (
     <div className="flex flex-col h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 overflow-hidden">
@@ -42,7 +49,7 @@ export default function Sidebar({
           <button
             key={tab.key}
             onClick={() => onTabChange(tab.key)}
-            className={`flex-1 py-3 text-sm font-medium transition-colors cursor-pointer relative ${
+            className={`flex-1 px-1 py-3 text-xs font-medium transition-colors cursor-pointer relative ${
               activeTab === tab.key
                 ? 'text-zinc-900 dark:text-zinc-100 border-b-2 border-blue-500'
                 : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
@@ -67,6 +74,7 @@ export default function Sidebar({
             error={searchError}
             currentVideoId={currentVideoId}
             onVideoSelect={onVideoSelect}
+            onDownload={onDownload}
           />
         )}
         {activeTab === 'transcript' && (
@@ -83,6 +91,8 @@ export default function Sidebar({
             onDualModeChange={onDualModeChange}
             onSeek={onSeek}
             currentVideoTime={currentVideoTime}
+            summary={summary}
+            onSummarize={onSummarize}
           />
         )}
         {activeTab === 'saved' && (
@@ -92,8 +102,10 @@ export default function Sidebar({
             onVideoSelect={onVideoSelect}
             onRemoveSaved={onRemoveSaved}
             onImportSaved={onImportSaved}
+            onSetFolder={onSetFolder}
           />
         )}
+        {activeTab === 'downloads' && <DownloadsTab queue={downloads} />}
         {activeTab === 'settings' && (
           <SettingsTab />
         )}
