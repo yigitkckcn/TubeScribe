@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Navbar from './components/Navbar'
 import Sidebar from './components/Sidebar'
 import VideoArea from './components/VideoArea'
+import useDownloadQueue from './useDownloadQueue'
 
 const API = 'http://localhost:8000/api'
 
@@ -25,6 +26,9 @@ export default function App() {
   const [currentVideoTime, setCurrentVideoTime] = useState(0)
   const [activeTab, setActiveTab] = useState('playlist')
   const [savedVideos, setSavedVideos] = useState([])
+  const [summaries, setSummaries] = useState({}) // video+dil başına { loading, error, data }
+
+  const downloads = useDownloadQueue()
 
   const playerRef = useRef(null)
   const intervalRef = useRef(null)
@@ -189,6 +193,25 @@ export default function App() {
     ? savedVideos.some((v) => v.id === currentVideoId)
     : false
 
+  // ── Klasör değiştir ──
+  async function setVideoFolder(videoId, folder) {
+    const video = savedVideos.find((v) => v.id === videoId)
+    if (!video) return
+    try {
+      await axios.put(`${API}/saved/sync`, { videos: [{ ...video, folder }] })
+      setSavedVideos((prev) => prev.map((v) => (v.id === videoId ? { ...v, folder } : v)))
+    } catch (err) {
+      console.error('Klasör değiştirilemedi:', err)
+      alert('Klasör değiştirilirken bir hata oluştu.')
+    }
+  }
+
+  // ── İndirme: kuyruğa ekle ve takip sekmesini aç ──
+  function handleDownload(videos, formatId, label) {
+    downloads.add(videos, formatId, label)
+    setActiveTab('downloads')
+  }
+
   // ── Player hazır ──
   function handlePlayerReady(event) {
     playerRef.current = event.target
@@ -200,7 +223,9 @@ export default function App() {
         if (isSmartMemoryEnabled) {
           const history = JSON.parse(localStorage.getItem('watchHistory') || '{}')
           const savedTime = history[currentVideoId]
-          if (savedTime && savedTime > 0) {
+          // Sonuna kadar izlenen video baştan başlasın
+          const duration = playerRef.current.getDuration()
+          if (savedTime > 0 && (!duration || savedTime < duration - 10)) {
             playerRef.current.seekTo(savedTime, true)
           }
         }
@@ -257,6 +282,34 @@ export default function App() {
     }
   }
 
+  // ── Bölüm Özeti ──
+  const summaryKey = `${currentVideoId}:${translateTo || selectedLang}`
+
+  async function handleSummarize() {
+    const apiKey = localStorage.getItem('aiApiKey')
+    if (!apiKey) {
+      alert('Lütfen önce Ayarlar sekmesinden API anahtarınızı (API Key) girin.')
+      return
+    }
+    if (transcriptLoading || transcript.length === 0 || summaries[summaryKey]?.loading) return
+
+    const key = summaryKey
+    const store = (value) => setSummaries((prev) => ({ ...prev, [key]: value }))
+    store({ loading: true })
+
+    try {
+      const { data } = await axios.post(`${API}/summarize`, {
+        lines: transcript.map((t) => ({ start: t.start, text: t.translatedText || t.text })),
+        provider: localStorage.getItem('aiProvider') || 'gemini',
+        api_key: apiKey,
+      })
+      store({ data })
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      store({ error: typeof detail === 'string' ? detail : 'Özet oluşturulurken bir hata oluştu.' })
+    }
+  }
+
   // ── Arama ──
   async function handleSearch(query) {
     if (!query.trim()) return
@@ -284,6 +337,11 @@ export default function App() {
 
   // ── Video seçimi ──
   async function handleVideoSelect(videoId, title, channel, thumbnail) {
+    if (videoId !== currentVideoId) {
+      // Eski oynatıcı kaldırılacak: sayacını durdur, referansını bırak
+      stopTimeTracking()
+      playerRef.current = null
+    }
     setCurrentVideoId(videoId)
     setCurrentVideoTitle(title)
     setCurrentChannel(channel || '')
@@ -402,6 +460,7 @@ export default function App() {
             onStateChange={handleStateChange}
             isSaved={isVideoSaved}
             onToggleSave={toggleSaveVideo}
+            onDownload={handleDownload}
           />
         </div>
 
@@ -424,11 +483,16 @@ export default function App() {
             onDualModeChange={handleDualModeChange}
             onSeek={handleSeek}
             currentVideoTime={currentVideoTime}
+            summary={summaries[summaryKey]}
+            onSummarize={handleSummarize}
             activeTab={activeTab}
             onTabChange={setActiveTab}
             savedVideos={savedVideos}
             onRemoveSaved={removeSavedVideo}
             onImportSaved={handleImportSaved}
+            onSetFolder={setVideoFolder}
+            downloads={downloads}
+            onDownload={handleDownload}
           />
         </div>
       </div>

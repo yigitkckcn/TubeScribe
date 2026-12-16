@@ -1,5 +1,5 @@
 import { Bookmark, Download, Trash2, Upload } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 export default function SavedTab({
   savedVideos,
@@ -7,8 +7,21 @@ export default function SavedTab({
   onVideoSelect,
   onRemoveSaved,
   onImportSaved,
+  onSetFolder,
 }) {
   const fileInputRef = useRef(null)
+  const [selectedFolder, setSelectedFolder] = useState('') // '' = tümü
+
+  const folders = [...new Set((savedVideos || []).map((v) => v.folder).filter(Boolean))].sort()
+  // Seçili klasör boşaldıysa tümünü göster
+  const openFolder = folders.includes(selectedFolder) ? selectedFolder : ''
+  const visibleVideos = (savedVideos || []).filter((v) => !openFolder || v.folder === openFolder)
+
+  function moveToFolder(videoId, value) {
+    if (value !== '__new__') return onSetFolder(videoId, value)
+    const name = prompt('Yeni klasörün adı:')?.trim()
+    if (name) onSetFolder(videoId, name)
+  }
 
   // JSON Dışa Aktar
   function exportJSON() {
@@ -78,6 +91,24 @@ export default function SavedTab({
         />
       </div>
 
+      {folders.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mx-1 shrink-0">
+          {['', ...folders].map((folder) => (
+            <button
+              key={folder}
+              onClick={() => setSelectedFolder(folder)}
+              className={`px-3 py-1 text-xs rounded-full border cursor-pointer transition-colors ${
+                openFolder === folder
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-zinc-200 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+              }`}
+            >
+              {folder || 'Tümü'}
+            </button>
+          ))}
+        </div>
+      )}
+
       {(!savedVideos || savedVideos.length === 0) && (
         <div className="flex flex-col items-center justify-center flex-1 text-zinc-500 dark:text-zinc-500 gap-2">
           <Bookmark size={32} strokeWidth={1} />
@@ -91,7 +122,7 @@ export default function SavedTab({
       {/* Video listesi */}
       {savedVideos && savedVideos.length > 0 && (
         <div className="flex flex-col gap-1 overflow-y-auto flex-1 pr-1">
-          {savedVideos.map((video, index) => (
+          {visibleVideos.map((video, index) => (
             <div
               key={video.id}
               className={`flex gap-3 p-2 rounded-lg cursor-pointer transition-colors group ${
@@ -130,6 +161,21 @@ export default function SavedTab({
                   {video.title}
                 </span>
                 <span className="text-zinc-500 dark:text-zinc-500 text-xs">{video.channel}</span>
+                <select
+                  value={video.folder || ''}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => moveToFolder(video.id, e.target.value)}
+                  title="Klasör"
+                  className="self-start mt-1 max-w-full bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 text-xs px-1.5 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 cursor-pointer"
+                >
+                  <option value="">📁 Klasör yok</option>
+                  {folders.map((folder) => (
+                    <option key={folder} value={folder}>
+                      📁 {folder}
+                    </option>
+                  ))}
+                  <option value="__new__">+ Yeni klasör...</option>
+                </select>
               </div>
 
               {/* Sil butonu */}
